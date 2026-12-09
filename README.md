@@ -2,14 +2,23 @@
 
 从代码补全到打开柜门，再到机器人末端的一行坐标。沿着同一条数据链，看观测如何变成文字、教师如何留下可学的决定、哪些 token 真正更新了学生。
 
-[English HTML](eef-transfer-study/en.html) · [中文版 HTML](eef-transfer-study/index.html)
+[打开博客](https://cjgogo27.github.io/LLM-Embodied-Pretrain/eef-transfer-study/#findings) · [English](https://cjgogo27.github.io/LLM-Embodied-Pretrain/eef-transfer-study/en.html#findings)
 
-- [一、具身数据与文本、代码数据有何区别](#findings)
+- [主要发现](#findings)
+- [一、具身数据与文本、代码数据有何区别](#data-comparison)
 - [二、具身数据怎样一步一步进入纯文本 LLM](#training)
 - [三、怎样取得 GPT 或 Claude 的具身任务监督，并蒸馏给 LLM](#distillation)
 - [四、用原子评估反向设计训练数据](#evaluation)
 
 <a name="findings"></a>
+
+## 主要发现
+
+- 核对观测、指令和实测位移。 沿一条 Piper 真机记录找到每个字段的原始来源。 [查看实录 ↗](#source-row)
+- 从同一条轨迹生成三种训练样本。 持续预训练、下一动作预测和后果预测各有自己的输入边界。 [比较训练样本 ↗](#cpt)
+- 按顺序记录教师监督。 记录当时可见的理由、执行前的工具命令，以及执行后的环境回执。 [追踪蒸馏样本 ↗](#teacher-loop)
+
+<a name="data-comparison"></a>
 
 ## 一、具身数据与文本、代码数据有何区别
 
@@ -86,6 +95,25 @@ UMI 用手持夹爪记录示范。其相对轨迹表示仍依赖已知的相机�
 
 [RoboDojo · 公开数据集](https://huggingface.co/datasets/RoboDojo-Benchmark/RoboDojo)
 
+<a name="clock-alignment"></a>
+
+### 1.5 从采集日志到可训练的时间窗
+
+真机采集常把相机、关节状态、发出的命令写到不同话题中。MCAP 等日志容器按通道保留时间戳与消息。导出时先把设备时钟映射到同一时间基准，再按决策时刻关联数据。若时钟相差 10 ms、末端速度为 2 m/s，直接按时间配对可能产生约 2 cm 的位置偏差。这个数字用来解释量级。
+
+```text
+camera / joints / commands → timestamps on a shared clock
+→ latest available observation at decision t + issued command at t
+→ separately join measured state at t+Δ and record join latency
+→ attach span labels and verify coverage → episode windows
+```
+
+为前缀找观测时，按部署时的可用时间取最近一条，并设最大时间差。过期读数写为缺失；未来帧只参与造答案。用 URDF 重算末端位姿，和独立跟踪核对时间、关节符号、坐标系和 TCP。将采样故障与真实的打滑、碰撞、等待区分开，后几类可以成为问题和标签。
+
+语言标注可以有四个索引层级：整段任务、子任务阶段、具体动作、支撑描述的片段。以放杯为例，任务是放到托盘，子任务是搬运，动作是向上抬，片段保存动作起止帧和可复核的观测。用同一问题在抓握前后各问一次时，证据帧要随时间变，任务指令保持一致。
+
+[MCAP 规范](https://mcap.dev/spec)
+
 <a name="training"></a>
 
 ## 二、具身数据怎样一步一步进入纯文本 LLM
@@ -149,7 +177,7 @@ labels, action        45441     42   1440  19565    216     34
 
 回到 001-0015。如果选择让纯文本学生预测下一段 EEF，先把任务和 t=15 的可用观测写成 user 文本，再把 t+15 派生的连续数值或离散码写成 assistant 文本；两者只选一个输出协议。连续三轴字符串 [14.385, -0.043, 47.126] 在上述词表中占 23 个 token。量化码则先牺牲精度，让每个标量只取有限个值；具体一串数字占多少 token 要用学生自己的词表检查。
 
-解码后先还原左右臂顺序、单位和坐标系，才能与实测标签比较。该行只有动作目标，因此能监督「给什么动作」；要监督「根据什么证据决定」，数据里还必须另外存有可核验的教师说明。这里演示的是原始具身记录如何改造成文本训练行，没有用这条改写记录训练新模型。
+解码后先还原左右臂顺序、单位和坐标系，再与实测标签比较。这个训练行节选监督未来半秒的位移。若目标是监督动作理由，再加入可核验的教师说明。
 
 <a name="numeric"></a>
 
@@ -341,6 +369,8 @@ real calibration + interaction logs
 <a name="downloads"></a>
 
 
+
+[归档 MuJoCo 放物回放，可对照首帧、动作与物体变化。](eef-transfer-study/aligned-place.mp4)
 
 <a name="citation"></a>
 
